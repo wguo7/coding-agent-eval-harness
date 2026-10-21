@@ -1,8 +1,8 @@
 # coding-agent-eval-harness
 
-A harness that measures whether letting a coding agent search, edit and run tests in a loop fixes more real bugs than asking the same model for a patch in one shot. It runs both on SWE-bench Lite (300 GitHub issues from 12 Python projects) and grades every patch with the official SWE-bench test harness.
+A harness that measures whether letting a coding agent search, edit and run tests in a loop fixes more real bugs than asking the same model for a patch in one shot. It runs both approaches (the two arms of the comparison) on SWE-bench Lite (300 GitHub issues from 12 Python projects) and grades every patch with the official SWE-bench test harness.
 
-The agent works through an MCP server. The server's tools (search, read, edit, apply a patch, run Python, run tests, show the diff) execute inside the task's own Docker container, which has no network access and capped memory and CPU. Any MCP client can use the same server.
+The agent works through an MCP server. The server's tools (search, read, edit, apply a patch, run Python, run tests, show the diff) execute inside the task's own Docker container, which has no network access and capped memory and CPU. It is a standard MCP server over stdio, so other MCP clients can connect to it; this harness's own loop is the only client tested so far.
 
 ## Run it
 
@@ -31,7 +31,7 @@ The single-shot arm (`harness/single_shot.py`) sends SWE-bench's own BM25 prompt
 
 ## Regression gate
 
-`harness/gate.py` checks a model-written patch before it merges. It applies the patch to its task's container, runs the task's tests with the official grader, and exits 1 if any test that passed before the patch now fails, or, with `--require-fix`, if the issue's own tests still fail. The `patch-gate` job in `.github/workflows/ci.yml` runs it on every pull request that adds or changes a file under `patches/`.
+`harness/gate.py` is built to check a model-written patch before it merges. It applies the patch to its task's container, runs the task's tests with the official grader, and exits 1 if any test that passed before the patch now fails, or, with `--require-fix`, if the issue's own tests still fail. The `patch-gate` job in `.github/workflows/ci.yml` runs it on every pull request that adds or changes a file under `patches/`.
 
 Rehearsed locally on `psf__requests-1963`: the reference fix passed (exit 0), and the same fix with one line broken failed (exit 1) with 10 previously passing tests broken. The workflow has not yet run on GitHub.
 
@@ -41,7 +41,18 @@ The scripted policy applied the reference fix for one task from each of the 12 r
 
 ## Results
 
-Pending the first paid run.
+A 10-task pilot ran on 21 October 2026: ten SWE-bench Lite tasks drawn at random (seed 0) from seven repositories, with Claude Haiku 5.5 at medium effort in both arms.
+
+| Arm | Resolved | 95% Wilson interval | Cost for all 10 tasks |
+|---|---|---|---|
+| Agent | 7 of 10 | 39.7% to 89.2% | $0.054 |
+| Single-shot | 2 of 10 | 5.7% to 51.0% | $0.030 |
+
+The agent fixed five tasks the single-shot arm missed, and the single-shot arm fixed none the agent missed. With ten tasks that difference is not significant (exact McNemar p = 0.0625). The agent's runs were short: a median of 10 turns, at most 21, and its largest prompt was about 34,000 tokens. Most of its input was read from the prompt cache, which is why a task cost about half a cent.
+
+On these ten tasks the gap lines up with retrieval. The BM25 prompt contained the file the reference fix edits on only 2 of the 10 tasks, and on those two each arm resolved one. On the other eight the agent, which finds files with its own search, resolved six and the single-shot arm one. That one single-shot fix was a correct patch to a file the prompt never showed; the model may have recalled the code from training, though one patch cannot show that. Of the single-shot arm's other seven misses there, four patches failed to apply, one reply had no patch, and two patches applied but failed the tests. When five of those requests were sent again, the model declined three times, saying the file it needed was not in the prompt. Two tasks with the file present are too few to separate retrieval from the other differences between the arms. The report now prints this split for every run, so the full run will measure it on many more tasks.
+
+The full 300-task run has not been done yet, so these numbers describe ten tasks and nothing wider.
 
 ## Limits
 
