@@ -31,7 +31,7 @@ def _ensure_newline(p: str) -> str:
     return p if p.endswith("\n") or not p else p + "\n"
 
 
-def run_single_shot(client, model: str, prompt: str, effort: str = "medium") -> tuple[str, dict, float]:
+def run_single_shot(client, model: str, prompt: str, effort: str = "medium") -> tuple[str, dict, float, str]:
     r = client.messages.create(
         model=model,
         max_tokens=16000,
@@ -40,4 +40,10 @@ def run_single_shot(client, model: str, prompt: str, effort: str = "medium") -> 
     )
     text = "".join(b.text for b in r.content if b.type == "text")
     usage = r.usage.model_dump()
-    return extract_patch(text), usage, pricing.cost(model, usage)
+    return extract_patch(text), usage, pricing.cost(model, usage), text
+
+
+def files_in_prompt(prompt: str, patch: str) -> tuple[int, int]:
+    """How many of the files a reference patch edits appear in a BM25 prompt."""
+    files = re.findall(r"^diff --git a/(\S+)", patch, re.M)
+    return sum(f"[start of {f}]" in prompt for f in files), len(files)

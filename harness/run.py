@@ -159,6 +159,10 @@ def main() -> None:
         if spent >= a.kill_usd:
             print(f"KILL: measured spend ${spent:.2f} reached --kill-usd {a.kill_usd}; stopping before {iid}")
             break
+        # Touching runs/RUN_ID/PAUSE stops the run cleanly between tasks; a rerun resumes.
+        if (run_dir / "PAUSE").exists():
+            print(f"PAUSED before {iid}; remove {run_dir / 'PAUSE'} and rerun to resume")
+            break
         if free_gb() < MIN_FREE_GB:
             reclaim_disk()
             if free_gb() < MIN_FREE_GB:
@@ -172,10 +176,12 @@ def main() -> None:
             if arm == "single":
                 if a.policy != "anthropic":
                     continue
-                from harness.single_shot import run_single_shot
+                from harness.single_shot import files_in_prompt, run_single_shot
 
-                patch, usage, cost = run_single_shot(client, a.model, prompts[iid], a.effort)
-                rec.update(usage=usage, cost_usd=cost, stop="done", turns=1)
+                patch, usage, cost, reply = run_single_shot(client, a.model, prompts[iid], a.effort)
+                found, edited = files_in_prompt(prompts[iid], task["patch"])
+                rec.update(usage=usage, cost_usd=cost, stop="done", turns=1, reply=reply,
+                           gold_files_in_prompt=found == edited)
                 model_name = f"single-{a.model}"
             else:
                 policy = (AnthropicPolicy(a.model, a.effort) if a.policy == "anthropic"
