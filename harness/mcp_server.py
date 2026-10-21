@@ -104,11 +104,11 @@ def build_server(box: Sandbox) -> MCPServer:
         or, for Django, a test label such as 'admin_views.tests.AdminViewBasicTest'
         (run with tests/runtests.py). 600 s limit."""
         if box.exec("test -f tests/runtests.py", timeout=10).code == 0:
-            cmd = f"cd tests && python runtests.py --parallel 1 -v 2 {shlex.quote(target)}"
+            cmd = f"./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 {shlex.quote(target)}"
         elif box.exec("test -f bin/test && grep -q sympy setup.py", timeout=10).code == 0:
             cmd = f"python bin/test -C {shlex.quote(target)}"
         else:
-            cmd = f"python -m pytest -x -q -p no:cacheprovider {shlex.quote(target)}"
+            cmd = f"python -m pytest -q -p no:cacheprovider {shlex.quote(target)}"
         return fmt(box.exec(cmd, timeout=TEST_TIMEOUT))
 
     @server.tool()
