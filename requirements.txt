@@ -1,0 +1,4 @@
+anthropic==1.17.0
+mcp==2.3.0
+swebench==5.0.2
+datasets==5.1.0

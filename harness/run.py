@@ -1,0 +1,166 @@
+"""Runs the agent and the single-shot baseline on SWE-bench Lite tasks, one
+task at a time, and grades each patch with the official SWE-bench harness.
+
+Each task's Docker image is pulled, used for the agent's sandbox and for
+grading, then deleted, so disk use stays at about one image (4 GB) at a time.
+Results append to runs/RUN_ID/results.jsonl; a rerun skips finished tasks.
+
+    python -m harness.run --run-id pilot --sample 10 --model claude-haiku-5-5 --kill-usd 5
+    python -m harness.run --run-id dry --ids psf__requests-2317 --policy scripted-gold
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import random
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from harness.agent import AnthropicPolicy, ScriptedPolicy, run_agent
+from harness.sandbox import Sandbox
+
+ROOT = Path(__file__).resolve().parent.parent
+GRADE_TIMEOUT = 1800
+
+
+def load_tasks():
+    from datasets import load_dataset
+
+    tasks = {r["instance_id"]: r for r in load_dataset("SWE-bench/SWE-bench_Lite", split="test")}
+    prompts = {r["instance_id"]: r["text"] for r in load_dataset("princeton-nlp/SWE-bench_Lite_bm25_13K", split="test")}
+    return tasks, prompts
+
+
+def image_for(task: dict) -> str:
+    from swebench.harness.utils import make_test_spec
+
+    return make_test_spec(task).image
+
+
+def gold_script(task: dict) -> list[tuple[str, dict]]:
+    """Tool calls that apply the reference fix, for a dry run with no model."""
+    files = [l[6:] for l in task["patch"].splitlines() if l.startswith("+++ b/")]
+    test_files = [l[6:] for l in task["test_patch"].splitlines() if l.startswith("+++ b/")]
+    calls: list[tuple[str, dict]] = [
+        ("find_files", {"name_pattern": Path(files[0]).name}),
+        ("read_file", {"path": files[0], "start_line": 1, "end_line": 40}),
+        ("search", {"pattern": "def ", "path": files[0]}),
+        ("apply_patch", {"diff": task["patch"]}),
+        ("show_diff", {}),
+    ]
+    if test_files and task["repo"] != "django/django":
+        calls.append(("run_tests", {"target": test_files[0]}))
+    return calls
+
+
+def grade(run_dir: Path, run_id: str, arm: str, iid: str, patch: str, model_name: str) -> dict:
+    """Grades one patch with swebench.harness.run_evaluation. Returns the
+    instance's report entry, or {"resolved": False, "error": ...}."""
+    if not patch.strip():
+        return {"resolved": False, "error": "empty patch"}
+    preds = run_dir / f"preds_{arm}_{iid}.json"
+    preds.write_text(json.dumps([{"instance_id": iid, "model_name_or_path": model_name, "model_patch": patch}]))
+    grade_id = f"{run_id}-{arm}"
+    log = run_dir / "grade_logs" / f"{arm}_{iid}.log"
+    log.parent.mkdir(exist_ok=True)
+    with log.open("w") as f:
+        subprocess.run([sys.executable, "-m", "swebench.harness.run_evaluation", "-p", str(preds), "-i", iid,
+                        "-id", grade_id, "--max_workers", "1", "--report_dir", str(run_dir / "grade_reports")],
+                       cwd=run_dir, stdout=f, stderr=subprocess.STDOUT, timeout=GRADE_TIMEOUT + 600)
+    report = run_dir / "logs" / "run_evaluation" / grade_id / model_name / iid / "report.json"
+    if not report.exists():
+        return {"resolved": False, "error": f"no report; see {log.relative_to(run_dir)}"}
+    return json.loads(report.read_text())[iid]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run-id", required=True)
+    ap.add_argument("--ids", nargs="*", default=[])
+    ap.add_argument("--sample", type=int, default=0, help="random tasks, stratified by nothing, seeded")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--policy", choices=["anthropic", "scripted-gold"], default="anthropic")
+    ap.add_argument("--model", default="claude-haiku-5-5")
+    ap.add_argument("--effort", default="medium")
+    ap.add_argument("--arms", nargs="+", default=["agent", "single"])
+    ap.add_argument("--max-turns", type=int, default=60)
+    ap.add_argument("--task-budget-usd", type=float, default=0.50)
+    ap.add_argument("--kill-usd", type=float, default=5.0, help="stop the run once measured spend reaches this")
+    ap.add_argument("--keep-images", action="store_true")
+    a = ap.parse_args()
+
+    tasks, prompts = load_tasks()
+    ids = a.ids or sorted(tasks)
+    if a.sample:
+        ids = random.Random(a.seed).sample(sorted(tasks), a.sample)
+    run_dir = ROOT / "runs" / a.run_id
+    (run_dir / "transcripts").mkdir(parents=True, exist_ok=True)
+    out = run_dir / "results.jsonl"
+    done = set()
+    spent = 0.0
+    if out.exists():
+        for line in out.read_text().splitlines():
+            r = json.loads(line)
+            done.add((r["arm"], r["instance_id"]))
+            spent += r.get("cost_usd", 0.0)
+    (run_dir / "config.json").write_text(json.dumps({**vars(a), "ids": ids}, indent=1))
+
+    client = None
+    if a.policy == "anthropic":
+        import anthropic
+
+        client = anthropic.Anthropic()
+
+    for n, iid in enumerate(ids, 1):
+        task = tasks[iid]
+        todo = [arm for arm in a.arms if (arm, iid) not in done]
+        if not todo:
+            continue
+        if spent >= a.kill_usd:
+            print(f"KILL: measured spend ${spent:.2f} reached --kill-usd {a.kill_usd}; stopping before {iid}")
+            break
+        image = image_for(task)
+        subprocess.run(["docker", "pull", "-q", "--platform", "linux/amd64", image], check=True, capture_output=True)
+        for arm in todo:
+            t0 = time.time()
+            rec = {"arm": arm, "instance_id": iid, "repo": task["repo"]}
+            if arm == "single":
+                if a.policy != "anthropic":
+                    continue
+                from harness.single_shot import run_single_shot
+
+                patch, usage, cost = run_single_shot(client, a.model, prompts[iid], a.effort)
+                rec.update(usage=usage, cost_usd=cost, stop="done", turns=1)
+                model_name = f"single-{a.model}"
+            else:
+                policy = (AnthropicPolicy(a.model, a.effort) if a.policy == "anthropic"
+                          else ScriptedPolicy(gold_script(task)))
+                with Sandbox(image) as box:
+                    res = asyncio.run(run_agent(task, box.name, policy, run_dir / "transcripts" / f"{iid}.jsonl",
+                                                max_turns=a.max_turns, budget_usd=a.task_budget_usd))
+                    patch = box.diff()
+                rec.update(usage=res.totals(), cost_usd=res.cost, stop=res.stop, turns=len(res.turns),
+                           tool_calls=sum(len(t.tool_calls) for t in res.turns))
+                model_name = f"agent-{policy.model}"
+            rec["patch_lines"] = patch.count("\n")
+            rec["patch"] = patch
+            g = grade(run_dir, a.run_id, arm, iid, patch, model_name)
+            rec["resolved"] = bool(g.get("resolved"))
+            rec["grade_error"] = g.get("error")
+            rec["seconds"] = round(time.time() - t0, 1)
+            spent += rec.get("cost_usd", 0.0)
+            with out.open("a") as f:
+                f.write(json.dumps(rec) + "\n")
+            print(f"[{n}/{len(ids)}] {iid} {arm}: resolved={rec['resolved']} stop={rec['stop']} "
+                  f"turns={rec['turns']} ${rec.get('cost_usd', 0):.4f} {rec['seconds']}s (run total ${spent:.2f})",
+                  flush=True)
+        if not a.keep_images:
+            subprocess.run(["docker", "rmi", "-f", image], capture_output=True)
+
+
+if __name__ == "__main__":
+    main()
