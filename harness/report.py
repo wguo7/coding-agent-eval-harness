@@ -59,6 +59,13 @@ def summarize(rows: list[dict]) -> str:
                    f"{sum(x and y for x, y in zip(a, s))}, neither {sum(not x and not y for x, y in zip(a, s))}; "
                    f"exact McNemar p = {mcnemar_exact(b, c):.3g}")
 
+        cov = [i for i in both if by_arm["single"][i].get("gold_files_in_prompt")]
+        if any("gold_files_in_prompt" in by_arm["single"][i] for i in both):
+            ka = sum(by_arm["agent"][i]["resolved"] for i in cov)
+            ks = sum(by_arm["single"][i]["resolved"] for i in cov)
+            out.append(f"BM25 prompt held every file the reference fix edits on {len(cov)} of {len(both)} tasks; "
+                       f"on those, agent {ka}, single-shot {ks}")
+
     if "agent" in by_arm:
         ag = list(by_arm["agent"].values())
         stops = Counter(r["stop"] for r in ag)
