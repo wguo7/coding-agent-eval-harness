@@ -11,6 +11,7 @@ The file name, minus .diff, is the SWE-bench Lite instance id.
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -32,6 +33,9 @@ def main() -> int:
             print(f"{p}: {iid} is not a SWE-bench Lite instance id")
             failed += 1
             continue
+        # The grader pulls images for the host's platform; on an arm64 host,
+        # fetch the x86 image first.
+        subprocess.run(["docker", "pull", "-q", "--platform", "linux/amd64", image_for(tasks[iid])], capture_output=True)
         g = grade(run_dir, "gate", "gate", iid, p.read_text(), "gate")
         status = g.get("tests_status", {})
         broken = status.get("PASS_TO_PASS", {}).get("failure", [])
