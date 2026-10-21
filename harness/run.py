@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import random
 import subprocess
 import sys
@@ -25,6 +26,28 @@ from harness.sandbox import Sandbox
 
 ROOT = Path(__file__).resolve().parent.parent
 GRADE_TIMEOUT = 1800
+MIN_FREE_GB = 25  # refuse to start a task below this much free disk on the host
+CACHE_LIMIT_GB = 5
+
+
+def free_gb(path: str = "/System/Volumes/Data" if os.path.exists("/System/Volumes/Data") else "/") -> float:
+    st = os.statvfs(path)
+    return st.f_bavail * st.f_frsize / 1e9
+
+
+def reclaim_disk() -> None:
+    """Prunes Docker's build cache past CACHE_LIMIT_GB, and on a Colima VM
+    trims the VM's filesystem so space from deleted images returns to the host
+    (otherwise the VM's disk file only grows)."""
+    r = subprocess.run(["docker", "system", "df", "--format", "{{.Type}} {{.Size}}"], capture_output=True, text=True)
+    for line in r.stdout.splitlines():
+        if line.startswith("Build Cache"):
+            size = line.split()[-1]
+            gb = float(size[:-2]) * {"GB": 1, "MB": 1e-3, "kB": 1e-6}.get(size[-2:], 0) if size[-1] == "B" else 0
+            if gb > CACHE_LIMIT_GB:
+                subprocess.run(["docker", "buildx", "prune", "-af"], capture_output=True)  # "builder prune" missed it
+    if subprocess.run(["colima", "status"], capture_output=True).returncode == 0:
+        subprocess.run(["colima", "ssh", "--", "sudo", "fstrim", "-a"], capture_output=True)
 
 
 def load_tasks():
@@ -123,6 +146,11 @@ def main() -> None:
         if spent >= a.kill_usd:
             print(f"KILL: measured spend ${spent:.2f} reached --kill-usd {a.kill_usd}; stopping before {iid}")
             break
+        if free_gb() < MIN_FREE_GB:
+            reclaim_disk()
+            if free_gb() < MIN_FREE_GB:
+                print(f"STOP: {free_gb():.0f} GB free on the host, below {MIN_FREE_GB} GB; stopping before {iid}")
+                break
         image = image_for(task)
         subprocess.run(["docker", "pull", "-q", "--platform", "linux/amd64", image], check=True, capture_output=True)
         for arm in todo:
@@ -160,6 +188,7 @@ def main() -> None:
                   flush=True)
         if not a.keep_images:
             subprocess.run(["docker", "rmi", "-f", image], capture_output=True)
+            reclaim_disk()
 
 
 if __name__ == "__main__":
