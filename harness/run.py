@@ -16,6 +16,7 @@ import asyncio
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -42,8 +43,8 @@ def reclaim_disk() -> None:
     r = subprocess.run(["docker", "system", "df", "--format", "{{.Type}} {{.Size}}"], capture_output=True, text=True)
     for line in r.stdout.splitlines():
         if line.startswith("Build Cache"):
-            size = line.split()[-1]
-            gb = float(size[:-2]) * {"GB": 1, "MB": 1e-3, "kB": 1e-6}.get(size[-2:], 0) if size[-1] == "B" else 0
+            m = re.fullmatch(r"([\d.]+)([kMGT]?)B", line.split()[-1])
+            gb = float(m.group(1)) * {"": 1e-9, "k": 1e-6, "M": 1e-3, "G": 1, "T": 1e3}[m.group(2)] if m else 0
             if gb > CACHE_LIMIT_GB:
                 subprocess.run(["docker", "buildx", "prune", "-af"], capture_output=True)  # "builder prune" missed it
     if subprocess.run(["colima", "status"], capture_output=True).returncode == 0:
@@ -80,24 +81,36 @@ def gold_script(task: dict) -> list[tuple[str, dict]]:
     return calls
 
 
-def grade(run_dir: Path, run_id: str, arm: str, iid: str, patch: str, model_name: str) -> dict:
+def grade(run_dir: Path, run_id: str, arm: str, iid: str, patch: str, model_name: str, attempts: int = 2) -> dict:
     """Grades one patch with swebench.harness.run_evaluation. Returns the
-    instance's report entry, or {"resolved": False, "error": ...}."""
+    instance's report entry, or {"resolved": False, "error": ...}.
+
+    A report with no test results means the tests never ran properly (under
+    x86 emulation, conda activation occasionally fails and the tests start in
+    the wrong Python), so that case is graded again, up to `attempts` times."""
     if not patch.strip():
         return {"resolved": False, "error": "empty patch"}
     preds = run_dir / f"preds_{arm}_{iid}.json"
     preds.write_text(json.dumps([{"instance_id": iid, "model_name_or_path": model_name, "model_patch": patch}]))
-    grade_id = f"{run_id}-{arm}"
-    log = run_dir / "grade_logs" / f"{arm}_{iid}.log"
-    log.parent.mkdir(exist_ok=True)
-    with log.open("w") as f:
-        subprocess.run([sys.executable, "-m", "swebench.harness.run_evaluation", "-p", str(preds), "-i", iid,
-                        "-id", grade_id, "--max_workers", "1", "--report_dir", str(run_dir / "grade_reports")],
-                       cwd=run_dir, stdout=f, stderr=subprocess.STDOUT, timeout=GRADE_TIMEOUT + 600)
-    report = run_dir / "logs" / "run_evaluation" / grade_id / model_name / iid / "report.json"
-    if not report.exists():
-        return {"resolved": False, "error": f"no report; see {log.relative_to(run_dir)}"}
-    return json.loads(report.read_text())[iid]
+    entry: dict = {"resolved": False, "error": "not graded"}
+    for attempt in range(1, attempts + 1):
+        grade_id = f"{run_id}-{arm}" + (f"-retry{attempt - 1}" if attempt > 1 else "")
+        log = run_dir / "grade_logs" / f"{arm}_{iid}_{attempt}.log"
+        log.parent.mkdir(exist_ok=True)
+        with log.open("w") as f:
+            subprocess.run([sys.executable, "-m", "swebench.harness.run_evaluation", "-p", str(preds), "-i", iid,
+                            "-id", grade_id, "--max_workers", "1", "--report_dir", str(run_dir / "grade_reports")],
+                           cwd=run_dir, stdout=f, stderr=subprocess.STDOUT, timeout=GRADE_TIMEOUT + 600)
+        report = run_dir / "logs" / "run_evaluation" / grade_id / model_name / iid / "report.json"
+        if not report.exists():
+            entry = {"resolved": False, "error": f"no report; see {log.relative_to(run_dir)}"}
+            continue
+        entry = json.loads(report.read_text())[iid]
+        entry["grade_attempts"] = attempt
+        if "tests_status" in entry:
+            return entry
+        entry["error"] = "tests produced no results"
+    return entry
 
 
 def main() -> None:
@@ -179,6 +192,7 @@ def main() -> None:
             g = grade(run_dir, a.run_id, arm, iid, patch, model_name)
             rec["resolved"] = bool(g.get("resolved"))
             rec["grade_error"] = g.get("error")
+            rec["grade_attempts"] = g.get("grade_attempts", 0)
             rec["seconds"] = round(time.time() - t0, 1)
             spent += rec.get("cost_usd", 0.0)
             with out.open("a") as f:
