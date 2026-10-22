@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GRADE_TIMEOUT = 1800
 MIN_FREE_GB = 25  # refuse to start a task below this much free disk on the host
 CACHE_LIMIT_GB = 5
+DISK_WAIT_S = 2 * 3600
 
 
 def free_gb(path: str = "/System/Volumes/Data" if os.path.exists("/System/Volumes/Data") else "/") -> float:
@@ -165,6 +166,13 @@ def main() -> None:
             break
         if free_gb() < MIN_FREE_GB:
             reclaim_disk()
+            # Host free space also moves with macOS swap, which shrinks on its own; wait for it before giving up.
+            waited = 0
+            while free_gb() < MIN_FREE_GB and waited < DISK_WAIT_S:
+                if waited == 0:
+                    print(f"WAIT: {free_gb():.0f} GB free, below {MIN_FREE_GB} GB; rechecking every 5 min")
+                time.sleep(300)
+                waited += 300
             if free_gb() < MIN_FREE_GB:
                 print(f"STOP: {free_gb():.0f} GB free on the host, below {MIN_FREE_GB} GB; stopping before {iid}")
                 break
