@@ -119,3 +119,27 @@ def test_report_pairs_arms():
     text = summarize(rows)
     assert "agent only 2, single-shot only 0, both 1, neither 1" in text
     assert "| agent | 4 | 3 | 75.0% |" in text
+
+
+def test_grade_never_reads_a_stale_report(tmp_path, monkeypatch):
+    """A second grading of the same task must not pick up the first one's
+    report when the second produces none (swebench skips instances that
+    already have a report)."""
+    import json as _json
+
+    from harness import run
+
+    calls = []
+
+    def fake_run(cmd, cwd, **kw):
+        calls.append(cmd)
+        if len(calls) == 1:  # only the first grading writes a report
+            gid = cmd[cmd.index("-id") + 1]
+            d = Path(cwd) / "logs" / "run_evaluation" / gid / "m" / "t"
+            d.mkdir(parents=True)
+            (d / "report.json").write_text(_json.dumps({"t": {"resolved": True, "tests_status": {}}}))
+
+    monkeypatch.setattr(run.subprocess, "run", fake_run)
+    assert run.grade(tmp_path, "r", "a", "t", "diff\n", "m", attempts=1)["resolved"] is True
+    second = run.grade(tmp_path, "r", "a", "t", "other diff\n", "m", attempts=1)
+    assert second["resolved"] is False and "no report" in second["error"]

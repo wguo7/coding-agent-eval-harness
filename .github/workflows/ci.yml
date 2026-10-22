@@ -36,7 +36,7 @@ jobs:
           python -m harness.gate --require-fix $changed
 
   # Checks the gate itself on a real task, natively on an x86 runner: the
-  # reference fix for psf__requests-1963 must pass, and the same fix with one
+  # reference fix for pytest-dev__pytest-11143 must pass, and the same fix with one
   # line broken must fail.
   gate-selftest:
     runs-on: ubuntu-latest
@@ -49,10 +49,10 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - name: Reference fix passes
-        run: python -m harness.gate --require-fix tests/gate/pass/psf__requests-1963.diff
+        run: python -m harness.gate --require-fix tests/gate/pass/pytest-dev__pytest-11143.diff
       - name: Broken fix fails
         run: |
-          if out=$(python -m harness.gate tests/gate/fail/psf__requests-1963.diff); then
+          if out=$(python -m harness.gate tests/gate/fail/pytest-dev__pytest-11143.diff); then
             echo "$out"; echo "the gate passed a patch that breaks passing tests"; exit 1
           fi
           echo "$out"

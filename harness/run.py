@@ -17,6 +17,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -100,11 +101,17 @@ def grade(run_dir: Path, run_id: str, arm: str, iid: str, patch: str, model_name
         grade_id = f"{run_id}-{arm}" + (f"-retry{attempt - 1}" if attempt > 1 else "")
         log = run_dir / "grade_logs" / f"{arm}_{iid}_{attempt}.log"
         log.parent.mkdir(exist_ok=True)
+        report = run_dir / "logs" / "run_evaluation" / grade_id / model_name / iid / "report.json"
+        # swebench skips an instance that already has a report under this id, and a stale report would then be
+        # read as this patch's result (a resumed run, or the gate checking a second patch for the same task).
+        shutil.rmtree(report.parent, ignore_errors=True)
+        (run_dir / "grade_reports").mkdir(exist_ok=True)
+        for old in (run_dir / "grade_reports").glob(f"{model_name}.{grade_id}.json"):
+            old.unlink()
         with log.open("w") as f:
             subprocess.run([sys.executable, "-m", "swebench.harness.run_evaluation", "-p", str(preds), "-i", iid,
                             "-id", grade_id, "--max_workers", "1", "--report_dir", str(run_dir / "grade_reports")],
                            cwd=run_dir, stdout=f, stderr=subprocess.STDOUT, timeout=GRADE_TIMEOUT + 600)
-        report = run_dir / "logs" / "run_evaluation" / grade_id / model_name / iid / "report.json"
         if not report.exists():
             entry = {"resolved": False, "error": f"no report; see {log.relative_to(run_dir)}"}
             continue
