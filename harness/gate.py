@@ -23,7 +23,7 @@ def main() -> int:
     ap.add_argument("patches", nargs="+")
     ap.add_argument("--require-fix", action="store_true")
     a = ap.parse_args()
-    tasks, _ = load_tasks()
+    tasks, _ = load_tasks(with_prompts=False)
     run_dir = ROOT / "runs" / "gate"
     run_dir.mkdir(parents=True, exist_ok=True)
     failed = 0

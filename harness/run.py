@@ -52,10 +52,12 @@ def reclaim_disk() -> None:
         subprocess.run(["colima", "ssh", "--", "sudo", "fstrim", "-a"], capture_output=True)
 
 
-def load_tasks():
+def load_tasks(with_prompts: bool = True):
     from datasets import load_dataset
 
     tasks = {r["instance_id"]: r for r in load_dataset("SWE-bench/SWE-bench_Lite", split="test")}
+    if not with_prompts:
+        return tasks, {}
     prompts = {r["instance_id"]: r["text"] for r in load_dataset("princeton-nlp/SWE-bench_Lite_bm25_13K", split="test")}
     return tasks, prompts
 

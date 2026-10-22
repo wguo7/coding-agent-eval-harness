@@ -2,6 +2,7 @@ name: ci
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   unit:
@@ -33,3 +34,27 @@ jobs:
           changed=$(git diff --name-only --diff-filter=AM "${{ github.event.pull_request.base.sha }}" HEAD -- 'patches/*.diff')
           if [ -z "$changed" ]; then echo "no patches changed"; exit 0; fi
           python -m harness.gate --require-fix $changed
+
+  # Checks the gate itself on a real task, natively on an x86 runner: the
+  # reference fix for psf__requests-1963 must pass, and the same fix with one
+  # line broken must fail.
+  gate-selftest:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Reference fix passes
+        run: python -m harness.gate --require-fix tests/gate/pass/psf__requests-1963.diff
+      - name: Broken fix fails
+        run: |
+          if out=$(python -m harness.gate tests/gate/fail/psf__requests-1963.diff); then
+            echo "$out"; echo "the gate passed a patch that breaks passing tests"; exit 1
+          fi
+          echo "$out"
+          # A grading error also exits 1; require that the failure is broken tests.
+          echo "$out" | grep -qE "FAIL; [1-9][0-9]* previously passing tests broken"

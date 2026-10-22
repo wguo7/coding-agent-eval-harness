@@ -33,7 +33,7 @@ The single-shot arm (`harness/single_shot.py`) sends SWE-bench's own BM25 prompt
 
 `harness/gate.py` is built to check a model-written patch before it merges. It applies the patch to its task's container, runs the task's tests with the official grader, and exits 1 if any test that passed before the patch now fails, or, with `--require-fix`, if the issue's own tests still fail. The `patch-gate` job in `.github/workflows/ci.yml` runs it on every pull request that adds or changes a file under `patches/`.
 
-Rehearsed locally on `psf__requests-1963`: the reference fix passed (exit 0), and the same fix with one line broken failed (exit 1) with 10 previously passing tests broken. The workflow has not yet run on GitHub.
+The `gate-selftest` job checks the gate itself on every push: the reference fix for `psf__requests-1963` (in `tests/gate/pass/`) must pass, and the same fix with one line broken (in `tests/gate/fail/`) must fail with previously passing tests broken. Run locally, the reference fix passed (exit 0) and the broken one failed (exit 1) with 10 previously passing tests broken. The workflow has not yet run on GitHub.
 
 ## Dry run
 
