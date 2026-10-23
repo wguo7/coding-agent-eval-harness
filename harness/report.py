@@ -89,9 +89,16 @@ def summarize(rows: list[dict]) -> str:
             cells.append(f"{k}/{n}")
         rl.append(f"| {repo} | " + " | ".join(cells) + " |")
     out.append("\n".join(rl))
-    errs = [r for r in rows if r.get("grade_error") and r["grade_error"] != "empty patch"]
-    if errs:
-        out.append("Grading errors: " + ", ".join(f"{r['arm']}/{r['instance_id']}" for r in errs))
+    # Every grade_error counts as unresolved; split them so a failed apply is not read as a grader fault.
+    kinds = {"empty patch": "no patch in the reply", "no report": "grader wrote no report (usually a patch that "
+             "did not apply)", "tests produced no results": "patch applied but the tests produced no results"}
+    for key, label in kinds.items():
+        hit = [r for r in rows if (r.get("grade_error") or "").startswith(key)]
+        if hit:
+            counts = Counter(r["arm"] for r in hit)
+            out.append(f"Unresolved, {label}: " + ", ".join(f"{arm} {counts[arm]}" for arm in sorted(counts))
+                       + ("" if key != "tests produced no results"
+                          else "; " + ", ".join(f"{r['arm']}/{r['instance_id']}" for r in hit)))
     return "\n\n".join(out) + "\n"
 
 

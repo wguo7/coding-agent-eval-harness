@@ -23,9 +23,9 @@ ANTHROPIC_API_KEY=... .venv/bin/python -m harness.run --run-id pilot --sample 10
 
 `harness/run.py` takes one task at a time. It pulls the task's SWE-bench image, runs the agent in a container made from it, takes `git diff` of tracked files as the agent's patch, gets the single-shot patch, grades both with `swebench.harness.run_evaluation`, and deletes the image. Results append to `runs/RUN_ID/results.jsonl`, and a rerun skips finished tasks.
 
-The agent arm (`harness/agent.py`) is a plain loop over the Messages API: the model calls tools until it replies without one, runs out of turns (60), spends its per-task budget ($0.50), or its prompt passes 95,000 tokens. Every turn's token counts and tool calls are logged, and cost is computed from the returned token counts at the published price (`harness/pricing.py`). Scratch files the agent writes, such as a script to reproduce the bug, are untracked, so they stay out of the patch.
+The agent arm (`harness/agent.py`) is a plain loop over the Messages API: the model calls tools until it replies without one, runs out of turns (60), spends its per-task budget (default $0.50; the full run used $0.10), or its prompt passes 95,000 tokens. Every turn's token counts and tool calls are logged, and cost is computed from the returned token counts at the published price (`harness/pricing.py`). Scratch files the agent writes, such as a script to reproduce the bug, are untracked, so they stay out of the patch.
 
-The single-shot arm (`harness/single_shot.py`) sends SWE-bench's own BM25 prompt for the task (the issue plus about 13,000 tokens of files ranked by BM25 against it) and grades the patch in the reply. Both arms use the same model and settings.
+The single-shot arm (`harness/single_shot.py`) sends SWE-bench's own BM25 prompt for the task (the issue plus about 13,000 tokens of files ranked by BM25 against it) and grades the patch in the reply. Both arms use the same model at the same effort setting; only the agent arm gets tools and more than one turn.
 
 `harness/report.py` gives each arm's resolve rate with a 95% Wilson interval, the paired comparison on tasks both arms ran with an exact McNemar test, cost per task, and why the agent stopped.
 
@@ -41,18 +41,22 @@ The scripted policy applied the reference fix for one task from each of the 12 r
 
 ## Results
 
-A 10-task pilot ran on 21 October 2026: ten SWE-bench Lite tasks drawn at random (seed 0) from seven repositories, with Claude Haiku 5.5 at medium effort in both arms.
+The full run covered all 300 SWE-bench Lite tasks on 22 and 23 October 2026, with Claude Haiku 5.5 at medium effort in both arms. Cost is computed from the token counts the API returned, at the published price checked on 23 October 2026.
 
-| Arm | Resolved | 95% Wilson interval | Cost for all 10 tasks |
+| Arm | Resolved | 95% Wilson interval | Cost for all 300 tasks |
 |---|---|---|---|
-| Agent | 7 of 10 | 39.7% to 89.2% | $0.054 |
-| Single-shot | 2 of 10 | 5.7% to 51.0% | $0.030 |
+| Agent | 202 of 300 (67.3%) | 61.8% to 72.4% | $1.45 |
+| Single-shot | 90 of 300 (30.0%) | 25.1% to 35.4% | $0.88 |
 
-The agent fixed five tasks the single-shot arm missed, and the single-shot arm fixed none the agent missed. With ten tasks that difference is not significant (exact McNemar p = 0.0625). The agent's runs were short: a median of 10 turns, at most 21, and its largest prompt was about 34,000 tokens. Most of its input was read from the prompt cache, which is why a task cost about half a cent.
+Paired by task, the agent fixed 118 tasks the single-shot arm missed, and the single-shot arm fixed 6 the agent missed. Both fixed 84 and neither fixed 92 (exact McNemar p = 4.4 x 10^-28). The agent took a median of 8 turns (at most 52) and spent a median of $0.003 per task (at most $0.062). It finished on its own on 299 tasks and reached the 95,000-token prompt limit on one. The $0.10 per-task budget set for this run never stopped it.
 
-On these ten tasks the gap lines up with retrieval. The BM25 prompt contained the file the reference fix edits on only 2 of the 10 tasks, and on those two each arm resolved one. On the other eight the agent, which finds files with its own search, resolved six and the single-shot arm one. That one single-shot fix was a correct patch to a file the prompt never showed; the model may have recalled the code from training, though one patch cannot show that. Of the single-shot arm's other seven misses there, four patches failed to apply, one reply had no patch, and two patches applied but failed the tests. When five of those requests were sent again, the model declined three times, saying the file it needed was not in the prompt. Two tasks with the file present are too few to separate retrieval from the other differences between the arms. The report now prints this split for every run, so the full run will measure it on many more tasks.
+The gap is largest where retrieval failed. The BM25 prompt held every file the reference fix edits on 99 of the 300 tasks. On those 99 the agent resolved 79 (70.8% to 86.5%) and the single-shot arm 60 (50.8% to 69.7%): 21 tasks were fixed only by the agent and 2 only by the single-shot arm (p = 6.6 x 10^-5). On the other 201 tasks the agent resolved 123 and the single-shot arm 30. These two groups were not assigned at random, so tasks where BM25 finds the file may also differ in difficulty.
 
-The full 300-task run has not been done yet, so these numbers describe ten tasks and nothing wider.
+Of the single-shot arm's 210 misses, 85 patches did not apply (every grader log for these reports the failed apply), 50 replies held no patch (all on tasks whose prompt lacked a needed file), and 65 patches applied and failed the tests. The other 10 produced no test results. Part of the gap therefore measures how often a one-shot reply yields a usable patch at all. Restricted to the 165 tasks where the single-shot patch applied, the agent resolved 115 and the single-shot arm 90: 31 tasks were fixed only by the agent and 6 only by the single-shot arm (p = 4.1 x 10^-5).
+
+Twelve grades, 10 single-shot and 2 agent, produced no test results, and all twelve count as unresolved. In eight of them the test log shows the patch breaking the run, through a syntax or indentation error or an exception raised in the file it edits. Three single-shot grades failed in the grader's environment instead. While the grader rebuilt astropy or scikit-learn under x86 emulation, the compiler crashed, and the package then failed to import. For `sympy__sympy-11870`, an agent patch's tests ran past the grader's 30-minute limit in all three attempts, and the logs do not show whether the patch or the slow emulation caused it. Counting all four of those as resolved would give the agent 203 and the single-shot arm 93 (31.0%, 26.0% to 36.4%), with McNemar p = 3.2 x 10^-26. On GitHub's x86 runners there is no emulation, so these grades can be repeated there.
+
+A 10-task pilot ran first, on 21 October, to measure cost before the full run. It gave agent 7 of 10 and single-shot 2 of 10; `results/pilot.md` keeps it, and `results/full.md` holds the full report, including results for each repository.
 
 ## Limits
 
