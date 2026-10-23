@@ -3,6 +3,7 @@
 Every grade below counts as unresolved in `full.md`. Logs were read in `runs/full/logs` (not committed).
 
 - Single-shot, grader wrote no report: 85. All 85 grader logs report that the patch failed to apply.
+  68 of the 85 edit a file the BM25 prompt never showed; 17 edit only files it showed.
 - Single-shot, no patch in the reply: 50, all on tasks whose BM25 prompt lacked a file the reference fix edits. Agent: 4.
 - Patch applied, tests produced no results: 12 (10 single-shot, 2 agent).
   - Patch broke the test run (syntax or indentation error, or an exception in the edited file): 8. They are single
