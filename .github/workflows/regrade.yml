@@ -1,6 +1,9 @@
 name: regrade
 # Regrades saved full-run patches whose grade on the Mac failed in the grader's
 # environment (x86 emulation). Runners are x86, so no emulation is involved.
+# A FAIL grade is a measurement, not a broken job: each job records its grade
+# in the job summary and an artifact, and goes red only if a patch could not
+# be graded at all.
 on:
   workflow_dispatch:
 
@@ -22,5 +25,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      - id: name
+        run: echo "id=$(basename ${{ matrix.patch }} .diff)" >> "$GITHUB_OUTPUT"
       - name: Grade (PASS means resolved)
-        run: python -m harness.gate --require-fix ${{ matrix.patch }}
+        run: python -m harness.gate --require-fix --record-only --out grade.json ${{ matrix.patch }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grade-${{ steps.name.outputs.id }}
+          path: grade.json
+          if-no-files-found: ignore

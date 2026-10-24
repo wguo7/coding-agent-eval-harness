@@ -143,3 +143,13 @@ def test_grade_never_reads_a_stale_report(tmp_path, monkeypatch):
     assert run.grade(tmp_path, "r", "a", "t", "diff\n", "m", attempts=1)["resolved"] is True
     second = run.grade(tmp_path, "r", "a", "t", "other diff\n", "m", attempts=1)
     assert second["resolved"] is False and "no report" in second["error"]
+
+
+def test_gate_exit_code_rule():
+    from harness.gate import exit_code
+    graded_fail = [{"verdict": "PASS", "infra_error": None}, {"verdict": "FAIL", "infra_error": None}]
+    assert exit_code(graded_fail, record_only=False) == 1
+    assert exit_code(graded_fail, record_only=True) == 0
+    ungraded = graded_fail + [{"verdict": "FAIL", "infra_error": "no report"}]
+    assert exit_code(ungraded, record_only=True) == 2
+    assert exit_code([{"verdict": "PASS", "infra_error": None}], record_only=False) == 0
