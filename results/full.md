@@ -1,9 +1,9 @@
 | Arm | Tasks | Resolved | Rate | 95% interval | Cost | Cost per task |
 |---|---|---|---|---|---|---|
 | agent | 300 | 202 | 67.3% | 61.8% to 72.4% | $1.45 | $0.0048 |
-| single | 300 | 90 | 30.0% | 25.1% to 35.4% | $0.88 | $0.0029 |
+| single | 300 | 91 | 30.3% | 25.4% to 35.8% | $0.88 | $0.0029 |
 
-Paired, 300 tasks: agent only 118, single-shot only 6, both 84, neither 92; exact McNemar p = 4.42e-28
+Paired, 300 tasks: agent only 117, single-shot only 6, both 85, neither 92; exact McNemar p = 8.42e-28
 
 BM25 prompt held every file the reference fix edits on 99 of 300 tasks; on those, agent 79, single-shot 60
 
@@ -13,7 +13,7 @@ Agent tokens: cache_creation_input_tokens 4,557,679, cache_read_input_tokens 25,
 
 | Repository | agent | single |
 |---|---|---|
-| astropy/astropy | 3/6 | 2/6 |
+| astropy/astropy | 3/6 | 3/6 |
 | django/django | 90/114 | 46/114 |
 | matplotlib/matplotlib | 14/23 | 4/23 |
 | mwaskom/seaborn | 2/4 | 1/4 |
@@ -30,4 +30,4 @@ Unresolved, no patch in the reply: agent 4, single 50
 
 Unresolved, grader wrote no report (usually a patch that did not apply): single 85
 
-Unresolved, patch applied but the tests produced no results: agent 2, single 10; single/django__django-11630, agent/sympy__sympy-11870, single/sympy__sympy-20212, single/astropy__astropy-6938, agent/django__django-11905, single/django__django-11905, single/scikit-learn__scikit-learn-25747, single/pytest-dev__pytest-6116, single/scikit-learn__scikit-learn-25500, single/django__django-15320, single/django__django-14411, single/pytest-dev__pytest-11143
+Unresolved, patch applied but the tests produced no results: agent 1, single 7; single/django__django-11630, single/sympy__sympy-20212, agent/django__django-11905, single/django__django-11905, single/pytest-dev__pytest-6116, single/django__django-15320, single/django__django-14411, single/pytest-dev__pytest-11143
