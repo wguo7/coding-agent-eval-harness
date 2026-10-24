@@ -1,0 +1,13 @@
+--- a/sklearn/utils/_set_output.py
++++ b/sklearn/utils/_set_output.py
+@@ -53,6 +53,11 @@ def _wrap_in_pandas_container(
+     pd = check_pandas_support("Setting output container to 'pandas'")
+ 
++    if index is not None and len(index) != len(data_to_wrap):
++        # The output has a different number of samples than the input (e.g. an
++        # aggregation); keep the index of the output instead.
++        index = None
++
+     if isinstance(data_to_wrap, pd.DataFrame):
+         if columns is not None:
+             data_to_wrap.columns = columns

@@ -1,0 +1,26 @@
+name: regrade
+# Regrades saved full-run patches whose grade on the Mac failed in the grader's
+# environment (x86 emulation). Runners are x86, so no emulation is involved.
+on:
+  workflow_dispatch:
+
+jobs:
+  regrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        patch:
+          - results/regrade/single/astropy__astropy-6938.diff
+          - results/regrade/single/scikit-learn__scikit-learn-25747.diff
+          - results/regrade/single/scikit-learn__scikit-learn-25500.diff
+          - results/regrade/agent/sympy__sympy-11870.diff
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Grade (PASS means resolved)
+        run: python -m harness.gate --require-fix ${{ matrix.patch }}

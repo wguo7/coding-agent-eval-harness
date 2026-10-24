@@ -1,0 +1,5 @@
+--- a/sklearn/calibration.py
++++ b/sklearn/calibration.py
+@@ -761,1 +761,1 @@
+-            proba[:, class_idx] = calibrator.predict(this_pred)
++            proba[:, class_idx] = np.asarray(calibrator.predict(this_pred)).ravel()

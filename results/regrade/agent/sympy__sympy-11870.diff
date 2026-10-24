@@ -1,0 +1,29 @@
+diff --git a/sympy/simplify/trigsimp.py b/sympy/simplify/trigsimp.py
+index 34a3bab3f..8ab929586 100755
+--- a/sympy/simplify/trigsimp.py
++++ b/sympy/simplify/trigsimp.py
+@@ -501,9 +501,23 @@ def traverse(e):
+             return new
+         return trigsimp_groebner(new, **opts)
+ 
++    def matching(x):
++        # exponential forms may simplify better when rewritten in terms
++        # of trig functions (e.g. -I*exp(I*k)/2 + I*exp(-I*k)/2 -> sin(k))
++        best = futrig(x)
++        if x.has(exp) and x.has(I):
++            for rewrite_to in (sin, cos):
++                try:
++                    alt = futrig(x.rewrite(rewrite_to))
++                except (TypeError, ValueError):
++                    continue
++                if count_ops(alt) < count_ops(best):
++                    best = alt
++        return best
++
+     trigsimpfunc = {
+         'fu': (lambda x: fu(x, **opts)),
+-        'matching': (lambda x: futrig(x)),
++        'matching': matching,
+         'groebner': (lambda x: groebnersimp(x, **opts)),
+         'combined': (lambda x: futrig(groebnersimp(x,
+                                polynomial=True, hints=[2, tan]))),
