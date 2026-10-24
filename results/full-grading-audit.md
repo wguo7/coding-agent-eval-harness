@@ -13,7 +13,8 @@ These are the grades that did not resolve on the Mac, by cause; the x86 regrade 
   - Regraded on GitHub's x86 runners, 24 October 2026
     (https://github.com/wguo7/coding-agent-eval-harness/actions/runs/40129809808): astropy-6938 PASS (resolved);
     the other three FAIL with 0 previously passing tests broken and 1 issue test still failing. results.jsonl and
-    full.md use these grades.
+    full.md use these grades. A rerun the same day gave the same four grades
+    (https://github.com/wguo7/coding-agent-eval-harness/actions/runs/40142420554).
 
 Final: agent 202/300 (61.8% to 72.4%), single-shot 91/300 (25.4% to 35.8%), paired 117 vs 6, exact McNemar p = 8.4e-28.
 On the 165 tasks where the single-shot patch applied: agent 115, single-shot 91, paired 30 vs 6, p = 7.0e-5.
