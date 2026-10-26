@@ -67,6 +67,18 @@ def load_tasks(with_prompts: bool = True):
     return tasks, prompts
 
 
+def pull(image: str, attempts: int = 5) -> None:
+    """Pulls the x86 image, retrying with a growing wait: Docker Hub pulls fail now and then."""
+    for k in range(1, attempts + 1):
+        r = subprocess.run(["docker", "pull", "-q", "--platform", "linux/amd64", image], capture_output=True, text=True)
+        if r.returncode == 0:
+            return
+        print(f"PULL failed ({k}/{attempts}) {image}: {r.stderr.strip()[-200:]}", flush=True)
+        if k < attempts:
+            time.sleep(60 * k)
+    raise RuntimeError(f"could not pull {image}")
+
+
 def image_for(task: dict) -> str:
     from swebench.harness.utils import make_test_spec
 
@@ -194,7 +206,7 @@ def main() -> None:
                 print(f"STOP: {free_gb():.0f} GB free on the host, below {MIN_FREE_GB} GB; stopping before {iid}")
                 break
         image = image_for(task)
-        subprocess.run(["docker", "pull", "-q", "--platform", "linux/amd64", image], check=True, capture_output=True)
+        pull(image)
         for arm in todo:
             t0 = time.time()
             rec = {"arm": arm, "instance_id": iid, "repo": task["repo"]}
