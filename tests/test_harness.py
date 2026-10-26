@@ -153,3 +153,14 @@ def test_gate_exit_code_rule():
     ungraded = graded_fail + [{"verdict": "FAIL", "infra_error": "no report"}]
     assert exit_code(ungraded, record_only=True) == 2
     assert exit_code([{"verdict": "PASS", "infra_error": None}], record_only=False) == 0
+
+
+def test_recount_hunks_fixes_counts_only():
+    from harness.single_shot import recount_hunks
+    bad = ("--- a/f.py\n+++ b/f.py\n@@ -10,2 +10,2 @@ def f():\n a\n-b\n+c\n\n d\n"
+           "--- a/g.py\n+++ b/g.py\n@@ -1 +1,9 @@\n-x\n+y\n")
+    assert recount_hunks(bad) == ("--- a/f.py\n+++ b/f.py\n@@ -10,4 +10,4 @@ def f():\n a\n-b\n+c\n \n d\n"
+                                  "--- a/g.py\n+++ b/g.py\n@@ -1,1 +1,1 @@\n-x\n+y\n")
+    good = "--- a/f.py\n+++ b/f.py\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n"
+    assert recount_hunks(good) == good
+    assert recount_hunks("") == ""

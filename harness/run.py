@@ -7,6 +7,10 @@ Results append to runs/RUN_ID/results.jsonl; a rerun skips finished tasks.
 
     python -m harness.run --run-id pilot --sample 10 --model claude-haiku-5-5 --kill-usd 5
     python -m harness.run --run-id dry --ids psf__requests-2317 --policy scripted-gold
+    python -m harness.run --run-id oracle --arms oracle   # claude -p on a subscription, no API key
+
+The oracle arm is the single-shot baseline given SWE-bench's oracle prompt (the
+issue plus every file the reference fix edits) and run through `claude -p`.
 """
 
 from __future__ import annotations
@@ -140,6 +144,10 @@ def main() -> None:
     a = ap.parse_args()
 
     tasks, prompts = load_tasks()
+    if "oracle" in a.arms:
+        from datasets import load_dataset
+
+        oracle = {r["instance_id"]: r["text"] for r in load_dataset("princeton-nlp/SWE-bench_Lite_oracle", split="test")}
     ids = a.ids or sorted(tasks)
     if a.sample:
         ids = random.Random(a.seed).sample(sorted(tasks), a.sample)
@@ -156,7 +164,7 @@ def main() -> None:
     (run_dir / "config.json").write_text(json.dumps({**vars(a), "ids": ids}, indent=1))
 
     client = None
-    if a.policy == "anthropic":
+    if a.policy == "anthropic" and {"agent", "single"} & set(a.arms):
         import anthropic
 
         client = anthropic.Anthropic()
@@ -190,7 +198,17 @@ def main() -> None:
         for arm in todo:
             t0 = time.time()
             rec = {"arm": arm, "instance_id": iid, "repo": task["repo"]}
-            if arm == "single":
+            if arm == "oracle":
+                from harness.single_shot import recount_hunks, run_cli_single_shot
+
+                raw, usage, list_cost, reply = run_cli_single_shot(a.model, oracle[iid], a.effort)
+                patch = recount_hunks(raw)
+                rec.update(raw_patch=raw, recounted=patch != raw)
+                # Billed to the subscription, so it does not count toward --kill-usd.
+                rec.update(usage=usage, cost_usd=0.0, list_price_usd=list_cost, billing="subscription",
+                           stop="done", turns=1, reply=reply)
+                model_name = f"oracle-{a.model}"
+            elif arm == "single":
                 if a.policy != "anthropic":
                     continue
                 from harness.single_shot import files_in_prompt, run_single_shot
