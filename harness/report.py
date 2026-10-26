@@ -2,7 +2,7 @@
 Wilson interval, the paired comparison on tasks both arms ran (with an exact
 McNemar test), cost, tokens and why the agent stopped.
 
-    python -m harness.report RUN_ID [--out results/RUN_ID.md]
+    python -m harness.report RUN_ID [RUN_ID ...] [--out results/RUN_ID.md]
 """
 
 from __future__ import annotations
@@ -66,6 +66,13 @@ def summarize(rows: list[dict]) -> str:
             out.append(f"BM25 prompt held every file the reference fix edits on {len(cov)} of {len(both)} tasks; "
                        f"on those, agent {ka}, single-shot {ks}")
 
+    for x, y in [("agent", "oracle"), ("oracle", "single")]:
+        if {x, y} <= by_arm.keys():
+            both = sorted(set(by_arm[x]) & set(by_arm[y]))
+            b = sum(by_arm[x][i]["resolved"] and not by_arm[y][i]["resolved"] for i in both)
+            c = sum(by_arm[y][i]["resolved"] and not by_arm[x][i]["resolved"] for i in both)
+            out.append(f"Paired, {len(both)} tasks: {x} only {b}, {y} only {c}; exact McNemar p = {mcnemar_exact(b, c):.3g}")
+
     if "agent" in by_arm:
         ag = list(by_arm["agent"].values())
         stops = Counter(r["stop"] for r in ag)
@@ -104,10 +111,10 @@ def summarize(rows: list[dict]) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("run_id")
+    ap.add_argument("run_ids", nargs="+")
     ap.add_argument("--out")
     a = ap.parse_args()
-    rows = [json.loads(l) for l in (ROOT / "runs" / a.run_id / "results.jsonl").read_text().splitlines()]
+    rows = [json.loads(l) for rid in a.run_ids for l in (ROOT / "runs" / rid / "results.jsonl").read_text().splitlines()]
     text = summarize(rows)
     if a.out:
         Path(a.out).write_text(text)
