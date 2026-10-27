@@ -18,3 +18,15 @@ These are the grades that did not resolve on the Mac, by cause; the x86 regrade 
 
 Final: agent 202/300 (61.8% to 72.4%), single-shot 91/300 (25.4% to 35.8%), paired 117 vs 6, exact McNemar p = 8.4e-28.
 On the 165 tasks where the single-shot patch applied: agent 115, single-shot 91, paired 30 vs 6, p = 7.0e-5.
+
+## Hunk-count repair and the oracle arm (26 October 2026)
+
+- `recount_hunks` changed 71 of the 85 single-shot patches that did not apply (only the line counts in hunk headers).
+  Graded again on the Mac: 23 resolved, 13 applied and failed, 32 still did not apply, 3 produced no test results.
+  Single-shot with the repair: 114/300 (32.7% to 43.6%). Agent only 96, single-shot only 8, p = 2.8e-20.
+- Oracle arm, 118 unresolved: 14 replies with no patch, 10 patches that did not apply after the repair, 3 with no test
+  results, 91 applied and failed. The 3: django-11905 (exception raised by the edited file, as in the other arms),
+  django-15202 (indentation error), and scikit-learn-25500 (scikit-learn failed to import after the rebuild under
+  emulation, the grader-environment failure above; not graded on x86, counted unresolved).
+- Oracle 182/300 (55.0% to 66.0%). Agent only 32, oracle only 12, p = 0.0037. With scikit-learn-25500 counted as resolved
+  for the oracle arm: 32 against 13, p = 0.0066.
