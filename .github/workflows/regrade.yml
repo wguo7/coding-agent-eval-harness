@@ -6,6 +6,15 @@ name: regrade
 # be graded at all.
 on:
   workflow_dispatch:
+    inputs:
+      patches:
+        description: JSON list of saved patches to grade
+        default: >-
+          ["results/regrade/single/astropy__astropy-6938.diff",
+          "results/regrade/single/scikit-learn__scikit-learn-25747.diff",
+          "results/regrade/single/scikit-learn__scikit-learn-25500.diff",
+          "results/regrade/agent/sympy__sympy-11870.diff",
+          "results/regrade/oracle/scikit-learn__scikit-learn-25500.diff"]
 
 jobs:
   regrade:
@@ -14,11 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        patch:
-          - results/regrade/single/astropy__astropy-6938.diff
-          - results/regrade/single/scikit-learn__scikit-learn-25747.diff
-          - results/regrade/single/scikit-learn__scikit-learn-25500.diff
-          - results/regrade/agent/sympy__sympy-11870.diff
+        patch: ${{ fromJSON(inputs.patches) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

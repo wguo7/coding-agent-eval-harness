@@ -1,0 +1,9 @@
+--- a/sklearn/calibration.py
++++ b/sklearn/calibration.py
+@@ -760,5 +760,5 @@ class _CalibratedClassifier:
+             if n_classes == 2:
+                 # When binary, `predictions` consists only of predictions for
+                 # clf.classes_[1] but `pos_class_indices` = 0
+                 class_idx += 1
+-            proba[:, class_idx] = calibrator.predict(this_pred)
++            proba[:, class_idx] = np.asarray(calibrator.predict(this_pred)).ravel()
