@@ -39,4 +39,4 @@ Unresolved, no patch in the reply: agent 4, oracle 14, single 50
 
 Unresolved, grader wrote no report (usually a patch that did not apply): oracle 10, single 85
 
-Unresolved, patch applied but the tests produced no results: agent 1, oracle 3, single 7; single/django__django-11630, single/sympy__sympy-20212, agent/django__django-11905, single/django__django-11905, single/pytest-dev__pytest-6116, single/django__django-15320, single/django__django-14411, single/pytest-dev__pytest-11143, oracle/django__django-11905, oracle/django__django-15202, oracle/scikit-learn__scikit-learn-25500
+Unresolved, patch applied but the tests produced no results: agent 1, oracle 2, single 7; single/django__django-11630, single/sympy__sympy-20212, agent/django__django-11905, single/django__django-11905, single/pytest-dev__pytest-6116, single/django__django-15320, single/django__django-14411, single/pytest-dev__pytest-11143, oracle/django__django-11905, oracle/django__django-15202
