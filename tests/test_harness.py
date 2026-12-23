@@ -164,3 +164,18 @@ def test_recount_hunks_fixes_counts_only():
     good = "--- a/f.py\n+++ b/f.py\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n"
     assert recount_hunks(good) == good
     assert recount_hunks("") == ""
+
+
+def test_reclaim_disk_without_colima_and_prunes_only_on_request(monkeypatch):
+    from harness import run
+    calls = []
+
+    def fake(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="Build Cache 9.5GB\n", stderr="")
+    monkeypatch.setattr(run.subprocess, "run", fake)
+    monkeypatch.setattr(run.shutil, "which", lambda name: None)
+    run.reclaim_disk()
+    assert [c[:3] for c in calls] == [["docker", "system", "df"]]
+    run.reclaim_disk(prune_build_cache=True)
+    assert calls[-1] == ["docker", "buildx", "prune", "-af"]

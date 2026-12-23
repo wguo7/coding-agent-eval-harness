@@ -42,18 +42,18 @@ def free_gb(path: str = "/System/Volumes/Data" if os.path.exists("/System/Volume
     return st.f_bavail * st.f_frsize / 1e9
 
 
-def reclaim_disk() -> None:
-    """Prunes Docker's build cache past CACHE_LIMIT_GB, and on a Colima VM
-    trims the VM's filesystem so space from deleted images returns to the host
+def reclaim_disk(prune_build_cache: bool = False) -> None:
+    """On request, empties Docker's whole build cache once it passes
+    CACHE_LIMIT_GB. On a Colima VM, trims the VM's filesystem so space from deleted images returns to the host
     (otherwise the VM's disk file only grows)."""
     r = subprocess.run(["docker", "system", "df", "--format", "{{.Type}} {{.Size}}"], capture_output=True, text=True)
     for line in r.stdout.splitlines():
         if line.startswith("Build Cache"):
             m = re.fullmatch(r"([\d.]+)([kMGT]?)B", line.split()[-1])
             gb = float(m.group(1)) * {"": 1e-9, "k": 1e-6, "M": 1e-3, "G": 1, "T": 1e3}[m.group(2)] if m else 0
-            if gb > CACHE_LIMIT_GB:
+            if prune_build_cache and gb > CACHE_LIMIT_GB:
                 subprocess.run(["docker", "buildx", "prune", "-af"], capture_output=True)  # "builder prune" missed it
-    if subprocess.run(["colima", "status"], capture_output=True).returncode == 0:
+    if shutil.which("colima") and subprocess.run(["colima", "status"], capture_output=True).returncode == 0:
         subprocess.run(["colima", "ssh", "--", "sudo", "fstrim", "-a"], capture_output=True)
 
 
@@ -153,6 +153,8 @@ def main() -> None:
     ap.add_argument("--task-budget-usd", type=float, default=0.50)
     ap.add_argument("--kill-usd", type=float, default=5.0, help="stop the run once measured spend reaches this")
     ap.add_argument("--keep-images", action="store_true")
+    ap.add_argument("--prune-build-cache", action="store_true",
+                    help=f"empty Docker's build cache, other projects' included, once it passes {CACHE_LIMIT_GB} GB")
     a = ap.parse_args()
 
     tasks, prompts = load_tasks()
@@ -194,7 +196,7 @@ def main() -> None:
             print(f"PAUSED before {iid}; remove {run_dir / 'PAUSE'} and rerun to resume")
             break
         if free_gb() < MIN_FREE_GB:
-            reclaim_disk()
+            reclaim_disk(a.prune_build_cache)
             # Host free space also moves with macOS swap, which shrinks on its own; wait for it before giving up.
             waited = 0
             while free_gb() < MIN_FREE_GB and waited < DISK_WAIT_S:
@@ -255,7 +257,7 @@ def main() -> None:
                   flush=True)
         if not a.keep_images:
             subprocess.run(["docker", "rmi", "-f", image], capture_output=True)
-            reclaim_disk()
+            reclaim_disk(a.prune_build_cache)
 
 
 if __name__ == "__main__":
