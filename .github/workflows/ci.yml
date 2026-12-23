@@ -30,10 +30,15 @@ jobs:
       - name: Free disk (the runner stops below 25 GB)
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc && df -h /
       - run: pip install -r requirements.txt
-      - run: python -m harness.run --run-id dry --ids psf__requests-1963 --policy scripted-gold --arms agent
+      - run: python -m harness.run --run-id dry --ids pytest-dev__pytest-11143 psf__requests-1963 --policy scripted-gold --arms agent
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dry-run
+          path: runs/dry
       - name: The reference fix must resolve the task
         run: |
-          grep '"resolved": true' runs/dry/results.jsonl
+          grep pytest-11143 runs/dry/results.jsonl | grep '"resolved": true'
 
   # Any model-written patch added under patches/ must pass the task's own
   # tests before the pull request can merge: no previously passing test may
