@@ -10,9 +10,11 @@ The agent works through an MCP (Model Context Protocol) server. The server's too
 uv venv --python 3.12 .venv && uv pip install -r requirements.txt pytest
 .venv/bin/python -m pytest -q tests                      # unit tests, no Docker or API needed
 
-# Free dry run: a scripted policy applies each task's reference fix (the patch
-# from the original pull request) through the
-# MCP tools, and the official grader scores it. Checks the whole pipeline.
+python3 scripts/readme_numbers.py                        # recompute the results below from results/per_task.csv
+
+# Free dry run (needs Docker and 25 GB of free disk): a scripted policy applies the
+# task's reference fix (the patch from the original pull request) through the MCP
+# tools, and the official grader scores it. Checks the whole pipeline.
 .venv/bin/python -m harness.run --run-id dry --ids psf__requests-1963 --policy scripted-gold --arms agent
 
 # Paid run: both arms on 10 random tasks, stopping once measured spend reaches $5.
@@ -45,11 +47,11 @@ The `gate-selftest` job checks the gate itself on every push: the reference fix 
 
 ## Dry run
 
-The scripted policy applied the reference fix for one task from each of the 12 repositories through the MCP tools, and the official grader marked all 12 resolved, at 42 to 133 seconds per task. One grade first failed because conda activation broke partway through under x86 emulation and the tests ran in the wrong Python. The runner now grades again when the grader returns no test results.
+The scripted policy applied the reference fix for one task from each of the 12 repositories through the MCP tools, and the official grader marked all 12 resolved, at 42 to 133 seconds per task. The `dry-run` job in `ci.yml` repeats this for `psf__requests-1963` on every push. One grade first failed because conda activation broke partway through under x86 emulation and the tests ran in the wrong Python. The runner now grades again when the grader returns no test results.
 
 ## Results
 
-The full run covered all 300 SWE-bench Lite tasks on 22 and 23 October 2026, with Claude Haiku 5.5 at medium effort in both API arms. Cost is computed from the token counts the API returned, at the published price checked on 23 October 2026: per million tokens, $0.10 for input, $0.125 for cache writes, $0.01 for cache reads and $0.50 for output. No prompt in those arms passed 100,000 tokens, where a higher price starts. The oracle arm ran on 26 October with the same model and effort on a subscription, so it was not billed per token. At the API price its tokens would have cost about $2.05, including two prompts over 100,000 tokens.
+The full run covered all 300 SWE-bench Lite tasks on 22 and 23 October 2026, with Claude Haiku 5.5 at medium effort in both API arms. Cost is computed from the token counts the API returned, at the published price checked on 23 October 2026: per million tokens, $0.10 for input, $0.125 for cache writes, $0.01 for cache reads and $0.50 for output. No prompt in those arms passed 100,000 tokens, where a higher price starts. The oracle arm ran on 26 October with the same model and effort on a subscription, so it was not billed per token. At the API price its tokens would have cost about $2.05, counting the command line's one-hour cache writes at twice the input price and including two prompts over 100,000 tokens.
 
 | Arm | Resolved | 95% Wilson interval | Cost for all 300 tasks |
 |---|---|---|---|
@@ -60,7 +62,7 @@ The full run covered all 300 SWE-bench Lite tasks on 22 and 23 October 2026, wit
 
 Paired by task against the strongest one-shot arm, the oracle arm, the agent fixed 32 tasks the oracle arm missed and the oracle arm fixed 12 the agent missed (exact McNemar p = 0.0037); both fixed 170 and neither 86. Against the BM25 arm with hunk counts repaired, 96 tasks were fixed only by the agent and 8 only by the BM25 arm (p = 2.8 x 10^-20). Against the BM25 arm as written, the split is 117 to 6, with 85 fixed by both and 92 by neither (p = 8.4 x 10^-28).
 
-Most of the gap between the agent and a one-shot BM25 prompt closes when the one-shot model is given the right files. With hunk counts repaired, the oracle prompt raises it from 114 to 182, which closes 68 of the 88 tasks between it and the agent. That is not retrieval alone: the oracle prompt gives whole files and tells the model which files to edit, information neither the agent nor a real user has, and on the 99 tasks where BM25 already held every needed file the oracle arm still resolved 73 against 60. The oracle arm was also run differently, through the command line on 26 October rather than the API on 22 and 23 October (see Limits). The repair was applied differently too: every oracle reply went through it, while for the BM25 arm only the 71 non-applying patches it changed were graded again, and patches that had applied kept their first grade.
+Most of the gap between the agent and a one-shot BM25 prompt closes when the one-shot model is given the right files. With hunk counts repaired, the oracle prompt raises it from 114 to 182, which closes 68 of the 88 tasks between it and the agent. That is not retrieval alone: the oracle prompt gives whole files and tells the model which files to edit, information neither the agent nor a real user has, and on the 99 tasks where BM25 already held every needed file the oracle arm still resolved 73, against 67 for the BM25 arm with hunk counts repaired and 60 as written. The oracle arm was also run differently, through the command line on 26 October rather than the API on 22 and 23 October (see Limits). The repair was applied differently too: every oracle reply went through it, while for the BM25 arm only the 71 non-applying patches it changed were graded again, and patches that had applied kept their first grade.
 
 The agent took a median of 8 turns (at most 52) and spent a median of $0.003 per task (at most $0.062). It finished on its own on 299 tasks and reached the 95,000-token prompt limit on one. The $0.10 per-task budget set for this run never stopped it.
 
@@ -70,7 +72,7 @@ Of the BM25 single-shot arm's 209 misses as written, 85 patches did not apply (e
 
 Four grades from the Mac could not be trusted, so they were graded again on GitHub's x86 runners, which need no emulation ([run](https://github.com/wguo7/coding-agent-eval-harness/actions/runs/40142420554), 24 October 2026). The numbers above include those grades. Three were BM25 single-shot grades of patches as written, where the compiler crashed while the grader rebuilt astropy or scikit-learn under emulation, so the package failed to import. The fourth was an agent patch for `sympy__sympy-11870`, whose tests ran past the grader's 30-minute limit on the Mac. On x86 the astropy patch resolved its task. The other three ran their tests normally and failed them, each leaving one issue test failing. The oracle arm hit the same import failure on `scikit-learn__scikit-learn-25500`. Graded again on x86 ([run](https://github.com/wguo7/coding-agent-eval-harness/actions/runs/41900572432), 4 November 2026), its patch ran the tests normally and failed one issue test, so it stays unresolved. Ten further grades produced no test results (7 BM25 single-shot, 2 oracle, 1 agent); in each, the test log shows the patch breaking the run through a syntax or indentation error or an exception raised in the file it edits. Those count as unresolved.
 
-A 10-task pilot ran first, on 21 October, to measure cost before the full run. It gave agent 7 of 10 and single-shot 2 of 10, and `results/pilot.md` keeps it. A pilot of the oracle arm on the same 10 tasks, on 26 October, gave 6 of 10. `results/full.md` holds the full report for the two API arms, and `results/oracle.md` adds the oracle arm, both with results for each repository.
+A 10-task pilot ran first, on 21 October, to measure cost before the full run. It gave agent 7 of 10 and single-shot 2 of 10, and `results/pilot.md` keeps it. A pilot of the oracle arm on the same 10 tasks, on 26 October, gave 6 of 10. `results/full.md` holds the full report for the two API arms, and `results/oracle.md` adds the oracle arm, both with results for each repository. `results/per_task.csv` has one row for each arm and task (outcome, tokens, cost, turns), and `scripts/readme_numbers.py` recomputes the counts, intervals, p-values and costs in this section from it.
 
 ## Limits
 
