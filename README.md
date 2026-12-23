@@ -15,7 +15,7 @@ python3 scripts/readme_numbers.py                        # recompute the results
 # Free dry run (needs Docker and 25 GB of free disk): a scripted policy applies the
 # task's reference fix (the patch from the original pull request) through the MCP
 # tools, and the official grader scores it. Checks the whole pipeline.
-.venv/bin/python -m harness.run --run-id dry --ids psf__requests-1963 --policy scripted-gold --arms agent
+.venv/bin/python -m harness.run --run-id dry --ids pytest-dev__pytest-11143 --policy scripted-gold --arms agent
 
 # Paid run: both arms on 10 random tasks, stopping once measured spend reaches $5.
 ANTHROPIC_API_KEY=... .venv/bin/python -m harness.run --run-id pilot --sample 10 --kill-usd 5
@@ -47,7 +47,7 @@ The `gate-selftest` job checks the gate itself on every push: the reference fix 
 
 ## Dry run
 
-The scripted policy applied the reference fix for one task from each of the 12 repositories through the MCP tools, and the official grader marked all 12 resolved, at 42 to 133 seconds per task. The `dry-run` job in `ci.yml` repeats this for `psf__requests-1963` on every push. One grade first failed because conda activation broke partway through under x86 emulation and the tests ran in the wrong Python. The runner now grades again when the grader returns no test results.
+The scripted policy applied the reference fix for one task from each of the 12 repositories through the MCP tools, and the official grader marked all 12 resolved, at 42 to 133 seconds per task. The `dry-run` job in `ci.yml` repeats this for `pytest-dev__pytest-11143` on every push. One grade first failed because conda activation broke partway through under x86 emulation and the tests ran in the wrong Python. The runner now grades again when the grader returns no test results.
 
 ## Results
 
@@ -76,6 +76,6 @@ A 10-task pilot ran first, on 21 October, to measure cost before the full run. I
 
 ## Limits
 
-SWE-bench's images are x86-64. On an Apple silicon Mac they run under emulation, which is slow and occasionally flaky, and each image is 3 to 5 GB, so the runner stops when the host has less than 25 GB free. The agent's sandbox has no network, so a few repository tests that need the network (the requests tests call an outside HTTP service) fail inside it whatever the patch. The grader's containers keep Docker's default network, so this limits what the agent can check, not how its patch is scored.
+SWE-bench's images are x86-64. On an Apple silicon Mac they run under emulation, which is slow and occasionally flaky, and each image is 3 to 5 GB, so the runner stops when the host has less than 25 GB free. The agent's sandbox has no network, so a few repository tests that need the network (the requests tests call an outside HTTP service) fail inside it whatever the patch. The grader's containers keep Docker's default network, so this limits what the agent can check, not how its patch is scored. Scores for the requests tasks can still change over time, because those tests depend on an outside server. On 23 December 2026 the reference fix for `psf__requests-1963`, which had resolved in October, passed every test for the issue but failed two others, with errors that the server's TLS certificate could not be verified.
 
 The oracle arm ran through the `claude -p` command line rather than the API. The model and effort setting match the API arms, but the command line adds its own short preamble and caches the prompt differently, so its token counts are not directly comparable with the API arms' counts.
