@@ -68,6 +68,9 @@ print(f"  BM25 patches graded again: {dict(Counter(r['outcome_after_recount'] fo
 print(f"  oracle patches changed by the recount: {sum(r['recounted'] == '1' for r in oracle.values())}, "
       f"of those resolved: {sum(r['recounted'] == '1' and i in OK['oracle'] for i, r in oracle.items())}")
 print(f"  no-patch BM25 replies on tasks whose prompt held every file: {sum(single[i]['outcome'] == 'no patch' for i in held)}")
+missed = [r for r in single.values() if r["outcome"] == "did not apply"]
+print(f"  BM25 patches that did not apply: {len(missed)}, of those editing a file the prompt never showed: "
+      f"{sum(r['edits_unseen_file'] == '1' for r in missed)}")
 turns = sorted(int(r["turns"]) for r in agent.values())
 costs = sorted(float(r["cost_usd"]) for r in agent.values())
 print("Cost")

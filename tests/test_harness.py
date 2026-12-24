@@ -145,6 +145,48 @@ def test_grade_never_reads_a_stale_report(tmp_path, monkeypatch):
     assert second["resolved"] is False and "no report" in second["error"]
 
 
+def test_gate_fails_on_an_incomplete_report():
+    """A report that leaves out a test category, or a listed test, is not a pass."""
+    from harness.gate import exit_code, judge
+    task = {"PASS_TO_PASS": '["a", "b"]', "FAIL_TO_PASS": '["c"]'}  # the dataset stores JSON strings
+
+    def report(p2p, f2p):
+        return {"resolved": True, "tests_status": {"PASS_TO_PASS": p2p, "FAIL_TO_PASS": f2p}}
+
+    good_p2p, good_f2p = {"success": ["a", "b"], "failure": []}, {"success": ["c"], "failure": []}
+    assert judge(task, report(good_p2p, good_f2p), True)["verdict"] == "PASS"
+    incomplete = [
+        {"resolved": True},
+        {"resolved": True, "tests_status": {}},
+        {"resolved": True, "tests_status": {"FAIL_TO_PASS": good_f2p}},
+        {"resolved": True, "tests_status": {"PASS_TO_PASS": good_p2p}},
+        report({}, good_f2p),
+        report({"success": ["a"], "failure": []}, good_f2p),
+    ]
+    for graded in incomplete:
+        r = judge(task, graded, False)
+        assert r["verdict"] == "FAIL" and "no result for" in r["infra_error"]
+        assert exit_code([r], record_only=False) == 1 and exit_code([r], record_only=True) == 2
+    broken = judge(task, report({"success": ["a"], "failure": ["b"]}, good_f2p), False)
+    assert broken["verdict"] == "FAIL" and broken["p2p_broken"] == ["b"] and broken["infra_error"] is None
+    unfixed = report(good_p2p, {"success": [], "failure": ["c"]})
+    assert judge(task, unfixed, True)["verdict"] == "FAIL"
+    assert judge(task, unfixed, False)["verdict"] == "PASS"
+
+
+def test_gate_main_fails_when_the_grader_returns_no_categories(tmp_path, monkeypatch):
+    from harness import gate
+    diff = tmp_path / "t.diff"
+    diff.write_text("diff\n")
+    monkeypatch.setattr(gate, "ROOT", tmp_path)
+    monkeypatch.setattr(gate, "load_tasks", lambda with_prompts: ({"t": {"PASS_TO_PASS": ["a"], "FAIL_TO_PASS": ["c"]}}, {}))
+    monkeypatch.setattr(gate, "image_for", lambda task: "image")
+    monkeypatch.setattr(gate.subprocess, "run", lambda *a, **kw: None)
+    monkeypatch.setattr(gate, "grade", lambda *a, **kw: {"resolved": True, "tests_status": {}})
+    monkeypatch.setattr("sys.argv", ["gate", str(diff), "--require-fix"])
+    assert gate.main() == 1
+
+
 def test_gate_exit_code_rule():
     from harness.gate import exit_code
     graded_fail = [{"verdict": "PASS", "infra_error": None}, {"verdict": "FAIL", "infra_error": None}]

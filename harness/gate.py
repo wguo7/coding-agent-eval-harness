@@ -8,7 +8,8 @@ exits 1 if any test that passed before the patch now fails, or (with
 With --record-only it measures instead of gating: it writes each grade to
 --out (JSON) and to the GitHub job summary, and exits 0 once every patch is
 graded, whatever the grades. It exits 2 only when a patch could not be graded
-(unknown instance id or a grader error such as no report).
+(unknown instance id, or a grader error such as no report or a report that
+leaves out some of the task's tests).
 
 The file name, minus .diff, is the SWE-bench Lite instance id.
 """
@@ -23,6 +24,27 @@ import sys
 from pathlib import Path
 
 from harness.run import ROOT, grade, image_for, load_tasks
+
+
+def judge(task: dict, graded: dict, require_fix: bool) -> dict:
+    """The gate's verdict on one grader entry. A test counts as fine only if the
+    report says so: every test the task lists must appear in the report, or the
+    patch was not graded (an infra_error, which never passes)."""
+    status = graded.get("tests_status") or {}
+    error = graded.get("error")
+    failing, absent = {}, []
+    for kind in ("PASS_TO_PASS", "FAIL_TO_PASS"):
+        listed = task[kind]
+        listed = json.loads(listed) if isinstance(listed, str) else listed
+        got = status.get(kind) or {}
+        failing[kind] = got.get("failure") or []
+        reported = set(got.get("success") or []) | set(failing[kind])
+        absent += [t for t in listed if t not in reported]
+    if absent and not error:
+        error = f"the grader's report has no result for {len(absent)} of the task's tests, first {absent[0]}"
+    ok = not error and not failing["PASS_TO_PASS"] and not (require_fix and failing["FAIL_TO_PASS"])
+    return {"verdict": "PASS" if ok else "FAIL", "resolved": bool(graded.get("resolved")),
+            "p2p_broken": failing["PASS_TO_PASS"], "f2p_failing": failing["FAIL_TO_PASS"], "infra_error": error}
 
 
 def exit_code(results: list[dict], record_only: bool) -> int:
@@ -53,16 +75,12 @@ def main() -> int:
         # fetch the x86 image first.
         subprocess.run(["docker", "pull", "-q", "--platform", "linux/amd64", image_for(tasks[iid])], capture_output=True)
         g = grade(run_dir, "gate", "gate", iid, p.read_text(), "gate")
-        status = g.get("tests_status", {})
-        broken = status.get("PASS_TO_PASS", {}).get("failure", [])
-        unfixed = status.get("FAIL_TO_PASS", {}).get("failure", [])
-        ok = not g.get("error") and not broken and not (a.require_fix and unfixed)
-        print(f"{iid}: {'PASS' if ok else 'FAIL'}; {len(broken)} previously passing tests broken, "
-              f"{len(unfixed)} issue tests still failing" + (f"; {g['error']}" if g.get("error") else ""))
-        for t in broken[:20]:
+        r = {"instance_id": iid, **judge(tasks[iid], g, a.require_fix)}
+        print(f"{iid}: {r['verdict']}; {len(r['p2p_broken'])} previously passing tests broken, "
+              f"{len(r['f2p_failing'])} issue tests still failing" + (f"; {r['infra_error']}" if r["infra_error"] else ""))
+        for t in r["p2p_broken"][:20]:
             print(f"  broken: {t}")
-        results.append({"instance_id": iid, "verdict": "PASS" if ok else "FAIL", "resolved": bool(g.get("resolved")),
-                        "p2p_broken": broken, "f2p_failing": unfixed, "infra_error": g.get("error")})
+        results.append(r)
     if a.record_only:
         Path(a.out).write_text(json.dumps(results, indent=1) + "\n")
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
